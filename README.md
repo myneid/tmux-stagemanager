@@ -23,7 +23,7 @@ or scroll. q inside the sidebar closes it. Optional binding in a test session:
     tmux bind-key T run-shell -b "$PWD/tmux-stagemanager toggle #{pane_id} '#{client_tty}'"
 
 One ordinary left pane starts at 18 columns. It follows one attached client
-by polling every 600 ms. No global hooks, mouse bindings, status or bell changes.
+by moving before a sidebar click switches windows. Keyboard switches are detected every 250 ms and may still briefly expose the full-width window. No global hooks, mouse bindings, status or bell changes.
 This is a real split: it takes space, participates in pane numbering and is visible
 to other clients viewing the same window. Use one sidebar per server. Close it
 before detaching or killing the last application pane. Zoom, linked windows,
@@ -43,10 +43,27 @@ real ClawChat detection and forward previews to Blink **instead**:
 
     ./tmux-stagemanager listen "$TMUX_PANE" "$HOME/.local/bin/ring"
 
-That mode sets pane option @osc7501_bell on. Only raw ClawChat done packets
-with valid base64 text are accepted. Passthrough packets are ignored to avoid
+That mode sets pane option @osc7501_bell on. For phone delivery, only raw ClawChat done packets
+with valid base64 text are accepted. Passthrough packets are never forwarded to avoid
 duplicate delivery. Any program in that pane can emit a preview. A bounded
 queue may drop bursts. No preview history. The reader ends with the pane;
 to stop manually, only if the pipe is still ours, use tmux pipe-pane -t "$TMUX_PANE".
 Never run that stop command on another program's pipe. No Tabby migration
 or automatic installation. No real device delivery tested.
+
+## Sidebar options and CLI status
+
+Click **? Options** in the footer or press **?** in the sidebar.
+Click a setting or use C (clock), T (12/24 hours) or S (show status).
+The date and time use the host time zone. Settings last until the sidebar closes.
+Click Back or press ? again to return.
+
+**L / Listen here** opts the active window’s application pane into local-only
+OSC 7501 monitoring. Use it only for a trusted pane. It does not replace a
+pipe or install Claude hooks. The same stop instructions above apply.
+A foreground command named claude shows CLI even without events.
+When a program emits raw or tmux-wrapped OSC 7501, the latest status per
+pane is shown: work or percent, wait (blocked), done, err; idle/clear removes it.
+This is not a claim that every CLI or version emits these events.
+Clicking a window clears its selected pane’s local notification count, not
+messages on a remote service. Phone delivery is independent of the count.

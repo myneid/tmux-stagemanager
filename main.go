@@ -88,6 +88,7 @@ type row struct {
 	sid, wid, pane, label string
 	count                 int
 	active                bool
+	status                string
 }
 
 func num(v string) int { n, _ := strconv.Atoi(v); return n }
@@ -132,6 +133,9 @@ func render(rows []row, fold map[string]bool, w int) string {
 		badge := ""
 		if r.count > 0 {
 			badge = fmt.Sprintf(" %d", r.count)
+		}
+		if r.status != "" && len(r.status)+len(badge)+4 <= w {
+			badge = " " + r.status + badge
 		}
 		fmt.Fprintf(&b, "\033[%d;1H%s\033[K%s%s", i+1, color, prefix, clip(clean(r.label), w-2-len(badge)))
 		if badge != "" && w > len(badge)+2 {
@@ -207,26 +211,29 @@ func view(p, client string) error {
 	}
 	ch := make(chan event)
 	go input(ch)
-	tick := time.NewTicker(600 * time.Millisecond)
+	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	fold := map[string]bool{}
+	var opts options
+	previous := ""
 	offset := 0
 	last := ""
 	for {
-		out, e := tm("list-panes", "-a", "-F", "#{session_id}\t#{window_id}\t#{pane_id}\t#{window_index}\t#{window_active}\t#{pane_active}\t#{pane_width}\t#{pane_height}\t#{@stage_close}\t#{@stage_unread}\t#{@stage_view}\t#{session_name}\t#{window_name}", ";", "list-clients", "-F", "client\t#{client_tty}\t#{session_id}\t#{window_id}")
+		out, e := tm("list-panes", "-a", "-F", "#{session_id}\t#{window_id}\t#{pane_id}\t#{window_index}\t#{window_active}\t#{pane_active}\t#{pane_width}\t#{pane_height}\t#{@stage_close}\t#{@stage_unread}\t#{@stage_view}\t#{@stage_status}\t#{pane_current_command}\t#{session_name}\t#{window_name}", ";", "list-clients", "-F", "client\t#{client_tty}\t#{session_id}\t#{window_id}")
 		if e != nil {
 			return e
 		}
 		var sid, wid, cs, cw string
+		selected := map[string]bool{}
 		var all []row
 		w, h, head := 0, 0, -1
 		for _, line := range strings.Split(out, "\n") {
-			f := strings.SplitN(line, "\t", 13)
+			f := strings.SplitN(line, "\t", 15)
 			if len(f) == 4 && f[0] == "client" && f[1] == client {
 				cs, cw = f[2], f[3]
 				continue
 			}
-			if len(f) != 13 {
+			if len(f) != 15 {
 				continue
 			}
 			if f[2] == p {
@@ -239,25 +246,45 @@ func view(p, client string) error {
 			if f[10] == "1" {
 				continue
 			}
+			if f[4] == "1" {
+				selected[f[1]] = true
+			}
 			if head < 0 || all[head].sid != f[0] {
 				head = len(all)
-				all = append(all, row{sid: f[0], label: f[11]})
+				all = append(all, row{sid: f[0], label: f[13]})
+			}
+			status := clean(f[11])
+			if status == "" && strings.EqualFold(f[12], "claude") {
+				status = "CLI"
+			}
+			if opts.hideStatus {
+				status = ""
 			}
 			n := num(f[9])
 			all[head].count += n
 			i := len(all) - 1
 			if all[i].wid != f[1] {
-				all = append(all, row{f[0], f[1], f[2], f[3] + " " + f[12], n, false})
+				all = append(all, row{f[0], f[1], f[2], f[3] + " " + f[14], n, false, status})
 			} else {
 				all[i].count += n
 				if f[5] == "1" {
 					all[i].pane = f[2]
+					all[i].status = status
 				}
 			}
 		}
 		if h == 0 {
 			return nil
 		}
+		if cw != "" && previous != "" && cw != previous {
+			for _, r := range all {
+				if r.sid == cs && r.wid == cw && r.count > 0 {
+					tm("set-option", "-pu", "-t", r.pane, "@stage_unread")
+					break
+				}
+			}
+		}
+		previous = cw
 		if cw != "" && cw != wid {
 			for _, r := range all {
 				if r.sid == cs && r.wid == cw {
@@ -268,16 +295,21 @@ func view(p, client string) error {
 				}
 			}
 		}
+		active := ""
 		var rows []row
 		for _, r := range all {
 			r.active = r.sid == sid && r.wid == wid
+			if r.active {
+				active = r.pane
+			}
 			if r.wid == "" || !fold[r.sid] {
 				rows = append(rows, r)
 			}
 		}
+		h, footer := opts.footer(h, w, time.Now())
 		offset = max(0, min(offset, len(rows)-h))
 		rows = rows[offset:min(offset+h, len(rows))]
-		screen := render(rows, fold, w)
+		screen := render(rows, fold, w) + footer
 		if screen != last {
 			fmt.Print(screen)
 			last = screen
@@ -287,6 +319,9 @@ func view(p, client string) error {
 		case ev, ok := <-ch:
 			if !ok || ev.key == 'q' || ev.key == 3 {
 				return nil
+			}
+			if opts.handle(ev, h, active) {
+				continue
 			}
 			if ev.key == 64 || ev.key == 'k' {
 				offset--
@@ -298,20 +333,18 @@ func view(p, client string) error {
 					fold[r.sid] = !fold[r.sid]
 					continue
 				}
-				target := r.sid + ":"
-				if r.wid != "" {
-					target += r.wid
-				}
-				if client != "" {
-					_, e = tm("switch-client", "-c", client, "-t", target)
-				} else {
-					_, e = tm("select-window", "-t", target)
-				}
-				if e == nil && r.pane != "" {
-					tm("select-pane", "-t", r.pane)
-					if r.count > 0 {
-						tm("set-option", "-pu", "-t", r.pane, "@stage_unread")
+				if r.wid == "" {
+					for _, candidate := range all {
+						if candidate.sid == r.sid && candidate.wid != "" && selected[candidate.wid] {
+							r = candidate
+							break
+						}
 					}
+				}
+				if err := activate(p, client, wid, w, r); err != nil {
+					tm("display-message", "StageManager: cannot switch window")
+				} else {
+					previous = r.wid
 				}
 			}
 		}

@@ -35,6 +35,25 @@ t send -t %1 'echo original' Enter
 t resize-pane -t %3 -x 24
 sleep .8
 click(){ t send -t %3 -l "$(printf '\033[<0;%s;%sM' "$1" "$2")"; sleep .9; }
+t capture-pane -pt %3 | grep -q '? Options'
+t send -t %3 -l '?'
+sleep .2
+t capture-pane -pt %3 | grep -q 'Clock on'
+t send -t %3 -l '?'
+sleep .2
+t set -pu -t %0 @stage_unread
+sleep .35
+# Set and click within one server command queue, before the next poll.
+t set -pt %0 @stage_unread 1 \; send -t %3 -l "$(printf '\033[<0;5;2M')"
+sleep .3
+test "$(field %0 '#{@stage_unread}')" = ''
+t set -pt %0 @stage_unread 1
+t send -t %0 -l "printf '\033Ptmux;\033\033]7501;state=working:app=claude:progress=40\007\033\134'"
+t send -t %0 Enter
+sleep .45
+test "$(field %0 '#{@stage_status}')" = '40%'
+t capture-pane -pt %3 | grep -q '40%'
+test "$(wc -l < "$d/log" | tr -d ' ')" = 6
 click 5 3
 t list-clients -F '#{client_tty} #{session_name} #{window_name}'
 t list-panes -a -F '#{pane_id} #{window_name} #{pane_width}'
