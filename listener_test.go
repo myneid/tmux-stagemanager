@@ -24,3 +24,14 @@ func TestLabel(t *testing.T) {
 		t.Fatal("unsafe label")
 	}
 }
+
+func TestPrimaryCount(t *testing.T) {
+	prefix := "\033]7501;state=count:id=elitemail-primary:app=EliteMail:count="
+	wrap := func(s string) string { return "\033Ptmux;" + strings.ReplaceAll(s, "\033", "\033\033") + "\033\\" }
+	packet := func(n string) string { return prefix + n + "\033\\" }
+	var got []notice
+	scan(strings.NewReader(wrap(packet("123"))+"\033]7501;state=done:id=elitemail:app=EliteMail\a\033]7501;state=clear:id=elitemail\a"+packet("-1")+packet("0")), func(n notice) { got = append(got, n) })
+	if len(got) != 2 || !got[0].update || got[0].status != "123" || !got[1].update || got[1].status != "" {
+		t.Fatal(got)
+	}
+}
