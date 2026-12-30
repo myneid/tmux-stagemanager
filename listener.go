@@ -35,6 +35,21 @@ func parse(s string) (notice, bool) {
 		}
 		f[k] = v
 	}
+	// Absolute mail totals are independent of transient done/clear alerts.
+	if f["id"] == "elitemail" && (f["state"] == "clear" || f["state"] == "done") {
+		return notice{}, false
+	}
+	if f["state"] == "count" {
+		n, e := strconv.ParseUint(f["count"], 10, 32)
+		if e != nil || f["app"] != "EliteMail" || f["id"] != "elitemail-primary" {
+			return notice{}, false
+		}
+		v := ""
+		if n > 0 {
+			v = strconv.FormatUint(n, 10)
+		}
+		return notice{status: v, update: true}, true
+	}
 	if f["app"] != "ClawChat" || f["state"] != "done" {
 		var v string
 		switch f["state"] {

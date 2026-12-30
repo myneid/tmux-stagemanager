@@ -67,3 +67,10 @@ pane is shown: work or percent, wait (blocked), done, err; idle/clear removes it
 This is not a claim that every CLI or version emits these events.
 Clicking a window clears its selected pane’s local notification count, not
 messages on a remote service. Phone delivery is independent of the count.
+
+For EliteMail, run `tmux-stagemanager listen "$TMUX_PANE"` in the trusted
+mail pane before launching the client. With Status on, the sidebar displays
+the absolute Primary unread total from OSC 7501
+`state=count:id=elitemail-primary:app=EliteMail:count=N`. Zero hides it.
+Clicks and transient EliteMail alerts do not acknowledge mailbox unread
+counts. This status does not forward a phone notification.
