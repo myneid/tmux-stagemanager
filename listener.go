@@ -35,13 +35,15 @@ func parse(s string) (notice, bool) {
 		}
 		f[k] = v
 	}
-	// Absolute mail totals are independent of transient done/clear alerts.
+	// Absolute unread totals are independent of transient done/clear alerts.
 	if f["id"] == "elitemail" && (f["state"] == "clear" || f["state"] == "done") {
 		return notice{}, false
 	}
 	if f["state"] == "count" {
 		n, e := strconv.ParseUint(f["count"], 10, 32)
-		if e != nil || f["app"] != "EliteMail" || f["id"] != "elitemail-primary" {
+		mail := f["app"] == "EliteMail" && f["id"] == "elitemail-primary"
+		news := f["app"] == "nnw" && f["id"] == "nnw-unread"
+		if e != nil || (!mail && !news) {
 			return notice{}, false
 		}
 		v := ""
