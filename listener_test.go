@@ -35,3 +35,16 @@ func TestPrimaryCount(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestNewsCount(t *testing.T) {
+	prefix := "state=count:id=nnw-unread:app=nnw:count="
+	for n, want := range map[string]string{"0": "", "103": "103"} {
+		v, ok := parse(prefix + n)
+		if !ok || !v.update || v.status != want {
+			t.Fatal(v)
+		}
+	}
+	if _, ok := parse("state=count:id=elitemail-primary:app=nnw:count=9"); ok {
+		t.Fatal("mixed identity")
+	}
+}
